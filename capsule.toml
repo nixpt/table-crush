@@ -1,0 +1,11 @@
+[capsule]
+name        = "table"
+version     = "0.1.0"
+description = "Pure-Crush terminal formatting (zero capabilities): aligned ASCII/box/Markdown tables, tree printer, and ANSI styling with NO_COLOR support."
+entry       = "src/table.crush"
+language    = "crush"
+category    = "library"
+
+[capabilities]
+required = []
+optional = []

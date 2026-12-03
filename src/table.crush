@@ -1,0 +1,211 @@
+// ============================================================================
+// table.crush — Pure-Crush Tables, Trees & ANSI Styling (Zero Capabilities)
+// ============================================================================
+// API:
+//   - ansi_wrap(code, text, enabled), ansi_bold/dim/red/green/yellow/cyan
+//   - ansi_strip(text)                  -> strips CSI escape sequences
+//   - table_render(headers, rows, style)-> "ascii" | "box" | "markdown"
+//   - tree_render(node)                 -> Unicode ├── / └── tree
+// ============================================================================
+
+fn esc_char() {
+    return conv.chr(27)
+}
+
+fn ansi_wrap(code, text, enabled) {
+    if not enabled {
+        return text
+    }
+    let e = esc_char()
+    return e + "[" + code + "m" + text + e + "[0m"
+}
+
+fn ansi_bold(text, enabled) {
+    return ansi_wrap("1", text, enabled)
+}
+
+fn ansi_dim(text, enabled) {
+    return ansi_wrap("2", text, enabled)
+}
+
+fn ansi_red(text, enabled) {
+    return ansi_wrap("31", text, enabled)
+}
+
+fn ansi_green(text, enabled) {
+    return ansi_wrap("32", text, enabled)
+}
+
+fn ansi_yellow(text, enabled) {
+    return ansi_wrap("33", text, enabled)
+}
+
+fn ansi_cyan(text, enabled) {
+    return ansi_wrap("36", text, enabled)
+}
+
+fn ansi_strip(text) {
+    let e = esc_char()
+    let n = str.len(text)
+    let out = []
+    let i = 0
+    while i < n {
+        let ch = str.char_at(text, i)
+        if ch == e && i + 1 < n && str.char_at(text, i + 1) == "[" {
+            i = i + 2
+            while i < n && str.char_at(text, i) != "m" {
+                i = i + 1
+            }
+            if i < n {
+                i = i + 1
+            }
+        } else {
+            out.push(ch)
+            i = i + 1
+        }
+    }
+    return str.join(out, "")
+}
+
+fn visible_len(s) {
+    return str.len(ansi_strip(s))
+}
+
+fn pad_cell(text, width, align_right) {
+    let vlen = visible_len(text)
+    let diff = width - vlen
+    if diff <= 0 {
+        return text
+    }
+    let pad = str.repeat(" ", diff)
+    if align_right {
+        return pad + text
+    }
+    return text + pad
+}
+
+fn is_numeric_cell(val) {
+    let t = conv.type_of(val)
+    return t == "int" || t == "float"
+}
+
+fn table_border(widths, left, mid, right, fill) {
+    let segs = []
+    for i in 0..len(widths) {
+        segs.push(str.repeat(fill, widths[i] + 2))
+    }
+    return left + str.join(segs, mid) + right
+}
+
+fn table_row_line(cells, widths, right_flags, sep) {
+    let parts = []
+    for i in 0..len(widths) {
+        let txt = ""
+        if i < len(cells) {
+            txt = conv.to_str(cells[i])
+        }
+        parts.push(" " + pad_cell(txt, widths[i], right_flags[i]) + " ")
+    }
+    return sep + str.join(parts, sep) + sep
+}
+
+// style: "ascii" | "box" | "markdown"
+fn table_render(headers, rows, style) {
+    let ncols = len(headers)
+    let widths = []
+    let right_flags = []
+    for c in 0..ncols {
+        widths.push(visible_len(conv.to_str(headers[c])))
+        right_flags.push(false)
+    }
+    for r in 0..len(rows) {
+        let row = rows[r]
+        for c in 0..ncols {
+            if c < len(row) {
+                let s = conv.to_str(row[c])
+                let vl = visible_len(s)
+                if vl > widths[c] {
+                    widths[c] = vl
+                }
+                if r == 0 && is_numeric_cell(row[c]) {
+                    right_flags[c] = true
+                }
+            }
+        }
+    }
+    let hdr_flags = []
+    for c in 0..ncols {
+        hdr_flags.push(false)
+    }
+    let lines = []
+    if style == "markdown" {
+        lines.push(table_row_line(headers, widths, hdr_flags, "|"))
+        let md_sep = []
+        for c in 0..ncols {
+            let dashes = str.repeat("-", widths[c])
+            if right_flags[c] {
+                md_sep.push(" " + dashes + ":")
+            } else {
+                md_sep.push(" " + dashes + " ")
+            }
+        }
+        lines.push("|" + str.join(md_sep, "|") + "|")
+        for r in 0..len(rows) {
+            lines.push(table_row_line(rows[r], widths, right_flags, "|"))
+        }
+        return str.join(lines, "\n")
+    }
+    if style == "box" {
+        lines.push(table_border(widths, "┌", "┬", "┐", "─"))
+        lines.push(table_row_line(headers, widths, hdr_flags, "│"))
+        lines.push(table_border(widths, "├", "┼", "┤", "─"))
+        for r in 0..len(rows) {
+            lines.push(table_row_line(rows[r], widths, right_flags, "│"))
+        }
+        lines.push(table_border(widths, "└", "┴", "┘", "─"))
+        return str.join(lines, "\n")
+    }
+    // Default: "ascii"
+    lines.push(table_border(widths, "+", "+", "+", "-"))
+    lines.push(table_row_line(headers, widths, hdr_flags, "|"))
+    lines.push(table_border(widths, "+", "+", "+", "-"))
+    for r in 0..len(rows) {
+        lines.push(table_row_line(rows[r], widths, right_flags, "|"))
+    }
+    lines.push(table_border(widths, "+", "+", "+", "-"))
+    return str.join(lines, "\n")
+}
+
+// --- Tree Printer -----------------------------------------------------------
+// node: {"label": "root", "children": [...]}
+
+fn tree_walk(lines, node, prefix, is_last, is_root) {
+    if is_root {
+        lines.push(node.label)
+    } else {
+        let branch = "├── "
+        if is_last {
+            branch = "└── "
+        }
+        lines.push(prefix + branch + node.label)
+    }
+    let kids = node.children
+    let next_prefix = prefix
+    if not is_root {
+        if is_last {
+            next_prefix = prefix + "    "
+        } else {
+            next_prefix = prefix + "│   "
+        }
+    }
+    let n = len(kids)
+    for i in 0..n {
+        tree_walk(lines, kids[i], next_prefix, i == n - 1, false)
+    }
+}
+
+fn tree_render(root) {
+    let lines = []
+    tree_walk(lines, root, "", true, true)
+    return str.join(lines, "\n")
+}
